@@ -40,7 +40,7 @@ class Settings(BaseSettings):
     kafka_servers: str = "" # empty = no Kafka: ingest in a background task of the API
     max_attempts: int = 3
 
-    questions_per_minutes: int = 20
-    logins_per_minutes: int = 10
+    questions_per_minute: int = 20
+    logins_per_minute: int = 10
 
 settings = Settings()

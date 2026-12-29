@@ -1,0 +1,11 @@
+RAG_Document_Assistant_SystemDesign.md
+RAG-document-assistant-guide.md
+
+__pycache__/
+.venv/
+.pytest_cache/
+.env
+node_modules/
+dist/
+.angular/
+*.log

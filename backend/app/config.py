@@ -13,7 +13,7 @@ class Settings(BaseSettings):
     jwt_secret: str = "dev-only-secret-change-me-0123456789abcdef"
     jwt_hours: int = 24
 
-    s3_endpoint: str = "http://localhost:9000"
+    s3_endpoint: str = "http://localhost:9090"
     s3_bucket: str = "documents"
     s3_access_key: str = "local"
     s3_secret_key: str = "local"

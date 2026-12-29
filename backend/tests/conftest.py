@@ -12,6 +12,12 @@ os.environ["KAFKA_SERVERS"] = ""
 
 import pytest
 from fastapi.testclient import TestClient
+from moto.server import ThreadedMotoServer
+
+# A fake S3 server inside the test process: same API, nothing to install
+s3_server = ThreadedMotoServer(port=0, verbose=False)
+s3_server.start()
+os.environ["S3_ENDPOINT"] = "http://127.0.0.1:%s" % s3_server.get_host_and_port()[1]
 
 from app.main import app
 

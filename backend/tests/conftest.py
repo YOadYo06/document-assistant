@@ -1,10 +1,13 @@
 import os
+import threading
 import uuid
+from http.server import ThreadingHTTPServer
 
 # Must run before the app is imported: tests use their own database
 os.environ["DATABASE_URL"] = os.getenv("TEST_DATABASE_URL", "postgresql://docs:docs@localhost:5432/docs_test")
 os.environ["REDIS_URL"] = os.getenv("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ["LOGINS_PER_MINUTE"] = "1000"
+os.environ["QUESTIONS_PER_MINUTE"] = "1000"
 
 # Settings from your terminal or .env must not change how tests behave
 os.environ["MODELS"] = "fake"
@@ -14,7 +17,13 @@ import pytest
 from fastapi.testclient import TestClient
 from moto.server import ThreadedMotoServer
 
+from scripts.fake_llm import Handler
+
 # A fake S3 server inside the test process: same API, nothing to install
+llm_server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=llm_server.serve_forever, daemon=True).start()
+os.environ["LLM_URL"] = f"http://127.0.0.1:{llm_server.server_port}/v1"
+
 s3_server = ThreadedMotoServer(port=0, verbose=False)
 s3_server.start()
 os.environ["S3_ENDPOINT"] = "http://127.0.0.1:%s" % s3_server.get_host_and_port()[1]

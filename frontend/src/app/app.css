@@ -1,0 +1,20 @@
+:host { display: flex; height: 100vh; }
+.login { margin: auto; display: flex; flex-direction: column; gap: 0.6rem; width: 18rem; }
+aside { width: 18rem; padding: 1rem; overflow: auto; border-right: 1px solid #ddd; }
+aside ul { list-style: none; padding: 0; }
+aside li { display: flex; gap: 0.4rem; align-items: center; margin-bottom: 0.3rem; }
+aside li span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.READY { color: #137333; }
+.FAILED { color: #b3261e; }
+main { flex: 1; display: flex; flex-direction: column; padding: 1rem; min-width: 0; }
+.messages { flex: 1; overflow: auto; }
+article { max-width: 46rem; padding: 0.5rem 1rem; margin-bottom: 0.8rem; border-radius: 0.6rem; }
+article p { white-space: pre-wrap; }
+.user { background: #e8f0fe; }
+.assistant { background: #f4f4f4; }
+.sources { font-size: 0.85rem; color: #555; }
+.chosen { outline: 2px solid #1a73e8; }
+main form { display: flex; gap: 0.5rem; }
+main form input { flex: 1; }
+.link { background: none; border: 0; text-align: left; cursor: pointer; padding: 0; }
+.error { color: #b3261e; }

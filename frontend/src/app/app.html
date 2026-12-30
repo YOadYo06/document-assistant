@@ -1,0 +1,59 @@
+@if (!loggedIn()) {
+  <form class="login" (ngSubmit)="auth('login')">
+    <h1>Document Assistant</h1>
+    <input name="email" type="email" placeholder="Email" [(ngModel)]="email" required />
+    <input name="password" type="password" placeholder="Password (8+ characters)" [(ngModel)]="password" required />
+    <button type="submit">Log in</button>
+    <button type="button" (click)="auth('register')">Create account</button>
+    <p class="error">{{ error() }}</p>
+  </form>
+} @else {
+  <aside>
+    <h2>Documents</h2>
+    <input #file type="file" accept="application/pdf" (change)="upload(file)" />
+    <ul>
+      @for (doc of documents(); track doc.id) {
+        <li>
+          <span dir="auto" [title]="doc.error ?? ''">{{ doc.filename }}</span>
+          <small [class]="doc.status">{{ doc.status }}</small>
+          <button (click)="remove(doc)" aria-label="Delete">✕</button>
+        </li>
+      }
+    </ul>
+    <h2>Chats</h2>
+    <button (click)="open(null)" [disabled]="busy()">New chat</button>
+    <ul>
+      @for (c of conversations(); track c.id) {
+        <li><button class="link" dir="auto" (click)="open(c.id)" [disabled]="busy()">{{ c.title ?? 'Empty chat' }}</button></li>
+      }
+    </ul>
+    <button (click)="logout()">Log out</button>
+  </aside>
+
+  <main>
+    <section class="messages">
+      @for (m of messages(); track $index) {
+        <article [class]="m.role">
+          <!-- {{ }} escapes HTML, so text from a document can never run as code -->
+          <p dir="auto">{{ m.content || '…' }}</p>
+          @if (m.citations.length) {
+            <ul class="sources">
+              @for (c of m.citations; track c.number) {
+                <li>[{{ c.number }}] {{ c.filename }}, page {{ c.page }}</li>
+              }
+            </ul>
+          }
+          @if (m.role === 'assistant' && m.id) {
+            <button [class.chosen]="m.rating === 1" (click)="rate(m, 1)" aria-label="Good answer">👍</button>
+            <button [class.chosen]="m.rating === -1" (click)="rate(m, -1)" aria-label="Bad answer">👎</button>
+          }
+        </article>
+      }
+    </section>
+    <p class="error">{{ error() }}</p>
+    <form (ngSubmit)="ask()">
+      <input name="question" dir="auto" placeholder="Ask about your documents" [(ngModel)]="question" autocomplete="off" />
+      <button type="submit" [disabled]="busy()">Send</button>
+    </form>
+  </main>
+}

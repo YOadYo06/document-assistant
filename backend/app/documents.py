@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile
 from psycopg.errors import UniqueViolation
 
-from app import ingestion, storage
+from app import events, ingestion, storage
 from app.config import settings
 from app.db import pool
 from app.security import current_user
@@ -34,9 +34,12 @@ def upload(file: UploadFile, background: BackgroundTasks, user: UUID = Depends(c
                 (doc_id, user, (file.filename or "document.pdf")[:200], key, hashlib.sha256(data).hexdigest()),
             ).fetchone()
             storage.put(key, data)
+            if settings.kafka_servers:  # same transaction as the row: the event cannot be lost
+                events.add(conn, events.UPLOADED, doc_id, {"document_id": str(doc_id)})
     except UniqueViolation:
         raise HTTPException(409, "you already uploaded this file")
-    background.add_task(ingestion.process_in_background, doc_id)  # runs after the response is sent
+    if not settings.kafka_servers:
+        background.add_task(ingestion.process_in_background, doc_id)  # runs after the response is sent
     return row
 
 
@@ -80,6 +83,9 @@ def delete_document(doc_id: UUID, user: UUID = Depends(current_user)):
         row = conn.execute(
             "DELETE FROM documents WHERE id = %s AND owner_id = %s RETURNING s3_key", (doc_id, user)
         ).fetchone()
+        if row and settings.kafka_servers:
+            events.add(conn, events.DELETED, doc_id, {"s3_key": row["s3_key"]})
     if not row:
         raise HTTPException(404, "document not found")
-    storage.delete(row["s3_key"])
+    if not settings.kafka_servers:
+        storage.delete(row["s3_key"])

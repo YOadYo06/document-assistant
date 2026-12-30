@@ -1,4 +1,5 @@
-"""Hybrid retrieval: vector search (meaning) + full-text search (exact words), merged with RRF."""
+"""Hybrid retrieval: vector search (meaning) + full-text search (exact words), merged with RRF,
+then a reranker reads question and passage together and decides the final order."""
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -49,13 +50,22 @@ def retrieve(owner: UUID, question: str, top_k: int | None = None) -> list[Passa
         if settings.retrieval_mode == "hybrid":
             rankings.append([r["id"] for r in conn.execute(KEYWORD_SQL, params)])
         scores = rrf(*rankings)
-        best = list(scores)[: top_k or settings.top_k]
+        keep = top_k or settings.top_k
+        ids = list(scores) if settings.use_reranker else list(scores)[:keep]
         rows = conn.execute(
             f"SELECT c.id, c.document_id, d.filename, c.page, c.text {MINE} AND c.id = ANY(%(ids)s)",
-            {"owner": owner, "ids": best},
+            {"owner": owner, "ids": ids},
         ).fetchall()
     found = {r["id"]: r for r in rows}
-    return [
+    passages = [
         Passage(i, found[i]["document_id"], found[i]["filename"], found[i]["page"], found[i]["text"], scores[i])
-        for i in best if i in found
+        for i in ids if i in found
     ]
+    if not settings.use_reranker or not passages:
+        return passages
+    # The database connection is already released: reranking is the slow part
+    for passage, score in zip(passages, models().rerank(text, [search_form(p.text) for p in passages])):
+        passage.score = score
+    passages.sort(key=lambda p: p.score, reverse=True)
+    # Weak evidence: better to say "not found" than to let the model guess
+    return [p for p in passages[:keep] if p.score >= settings.min_score]

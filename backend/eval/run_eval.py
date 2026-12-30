@@ -83,7 +83,7 @@ def evaluate(answers: bool = False) -> dict:
             conn.execute("DELETE FROM users WHERE id = %s", (user,))
 
     report = {
-        "settings": f"models={settings.models} mode={settings.retrieval_mode}",
+        "settings": f"models={settings.models} mode={settings.retrieval_mode} rerank={settings.use_reranker}",
         "recall@5": round(sum(1 for r in ranks if r) / len(ranks), 3),
         "mrr": round(sum(1 / r for r in ranks if r) / len(ranks), 3),
         "recall_by_language": {k: round(sum(v) / len(v), 3) for k, v in sorted(per_language.items())},

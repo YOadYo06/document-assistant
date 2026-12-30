@@ -2,16 +2,17 @@ from functools import lru_cache
 from pathlib import Path
 
 import psycopg
+from pgvector.psycopg import register_vector
 from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from app.config import settings
 
-
 MIGRATIONS = Path(__file__).parent / "migrations"
 
-def migrate() -> None:
 
+def migrate() -> None:
+    """Runs each .sql file once, in name order. The lock stops two processes migrating together."""
     with psycopg.connect(settings.database_url, autocommit=True) as conn:
         conn.execute("SELECT pg_advisory_lock(42)")
         conn.execute("CREATE TABLE IF NOT EXISTS schema_migrations (name text PRIMARY KEY)")
@@ -26,7 +27,8 @@ def migrate() -> None:
 
 @lru_cache
 def pool() -> ConnectionPool:
-
+    """One shared pool. `with pool().connection()` commits on success and rolls back on error."""
     return ConnectionPool(
-        settings.database_url, min_size=1, max_size=10, open=True, kwargs={"row_factory": dict_row}
+        settings.database_url, min_size=1, max_size=10, open=True, configure=register_vector,
+        kwargs={"row_factory": dict_row}
     )

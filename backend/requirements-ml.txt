@@ -1,0 +1,2 @@
+# Only needed with MODELS=hf (large download: PyTorch and the models)
+sentence-transformers==6.3.0

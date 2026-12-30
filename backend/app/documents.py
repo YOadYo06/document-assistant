@@ -2,10 +2,10 @@ import hashlib
 from datetime import datetime
 from uuid import UUID, uuid4
 
-from fastapi import APIRouter, Depends, HTTPException, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, UploadFile
 from psycopg.errors import UniqueViolation
 
-from app import storage
+from app import ingestion, storage
 from app.config import settings
 from app.db import pool
 from app.security import current_user
@@ -16,7 +16,7 @@ COLUMNS = "id, filename, lang, status, error, created_at"
 
 
 @router.post("", status_code=202)  # 202 Accepted: stored, but not processed yet
-def upload(file: UploadFile, user: UUID = Depends(current_user)):
+def upload(file: UploadFile, background: BackgroundTasks, user: UUID = Depends(current_user)):
     limit = settings.max_upload_mb * 1024 * 1024
     data = file.file.read(limit + 1)
     if len(data) > limit:
@@ -36,6 +36,7 @@ def upload(file: UploadFile, user: UUID = Depends(current_user)):
             storage.put(key, data)
     except UniqueViolation:
         raise HTTPException(409, "you already uploaded this file")
+    background.add_task(ingestion.process_in_background, doc_id)  # runs after the response is sent
     return row
 
 

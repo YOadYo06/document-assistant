@@ -1,9 +1,10 @@
-"""Step 1 of retrieval: vector search only. It is the baseline we measure before improving."""
+"""Hybrid retrieval: vector search (meaning) + full-text search (exact words), merged with RRF."""
 from dataclasses import dataclass
 from uuid import UUID
 
 from app.config import settings
 from app.db import pool
+from app.fusion import rrf
 from app.models import models
 from app.text import search_form
 
@@ -18,17 +19,43 @@ class Passage:
     score: float = 0.0
 
 
+# Both searches filter by owner and status inside SQL, never afterwards in Python
+MINE = "FROM chunks c JOIN documents d ON d.id = c.document_id WHERE d.owner_id = %(owner)s AND d.status = 'READY'"
+
+VECTOR_SQL = f"SELECT c.id {MINE} ORDER BY c.embedding <=> %(vector)s LIMIT %(limit)s"
+
+# plainto_tsquery requires ALL words. A question rarely matches that way, so we switch to OR.
+# Each chunk is searched with the dictionary of its own language.
+KEYWORD_SQL = f"""
+WITH q AS (
+    SELECT config::regconfig AS config,
+           replace(plainto_tsquery(config::regconfig, %(question)s)::text, '&', '|')::tsquery AS query
+    FROM unnest(ARRAY['french', 'english', 'arabic']) AS config
+)
+SELECT c.id FROM chunks c
+JOIN documents d ON d.id = c.document_id
+JOIN q ON q.config = c.ts_config AND c.tsv @@ q.query
+WHERE d.owner_id = %(owner)s AND d.status = 'READY'
+ORDER BY ts_rank_cd(c.tsv, q.query) DESC, c.id
+LIMIT %(limit)s
+"""
+
+
 def retrieve(owner: UUID, question: str, top_k: int | None = None) -> list[Passage]:
-    vector = models().embed([search_form(question)])[0]
+    text = search_form(question)
+    params = {"owner": owner, "question": text, "vector": models().embed([text])[0], "limit": settings.candidates}
     with pool().connection() as conn:
+        rankings = [[r["id"] for r in conn.execute(VECTOR_SQL, params)]]
+        if settings.retrieval_mode == "hybrid":
+            rankings.append([r["id"] for r in conn.execute(KEYWORD_SQL, params)])
+        scores = rrf(*rankings)
+        best = list(scores)[: top_k or settings.top_k]
         rows = conn.execute(
-            """
-            SELECT c.id, c.document_id, d.filename, c.page, c.text, 1 - (c.embedding <=> %s) AS score
-            FROM chunks c JOIN documents d ON d.id = c.document_id
-            WHERE d.owner_id = %s AND d.status = 'READY'   -- isolation is part of the query itself
-            ORDER BY c.embedding <=> %s                    -- <=> is cosine distance
-            LIMIT %s
-            """,
-            (vector, owner, vector, top_k or settings.top_k),
+            f"SELECT c.id, c.document_id, d.filename, c.page, c.text {MINE} AND c.id = ANY(%(ids)s)",
+            {"owner": owner, "ids": best},
         ).fetchall()
-    return [Passage(r["id"], r["document_id"], r["filename"], r["page"], r["text"], r["score"]) for r in rows]
+    found = {r["id"]: r for r in rows}
+    return [
+        Passage(i, found[i]["document_id"], found[i]["filename"], found[i]["page"], found[i]["text"], scores[i])
+        for i in best if i in found
+    ]

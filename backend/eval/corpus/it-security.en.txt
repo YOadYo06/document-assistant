@@ -1,0 +1,8 @@
+Passwords must contain at least 14 characters. A password manager is provided to every employee.
+Laptops lock automatically after 5 minutes without activity. Full disk encryption is mandatory.
+Report a lost or stolen device to the security desk within 1 hour, by phone on extension 4400.
+Remote access requires the VPN and a hardware security key. SMS codes are not accepted.
+Customer data is classified as RESTRICTED. It must never be copied to a personal device or a USB drive.
+Backups run every night at 02:00 and are kept for 35 days. Restore tests happen every quarter.
+Software can only be installed from the company catalogue. Requests take about 2 working days.
+Phishing emails should be forwarded to the security team using the Report button in the mail client.

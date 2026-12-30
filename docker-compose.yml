@@ -1,4 +1,50 @@
+# Infrastructure only:        docker compose up -d
+# The whole application too:  docker compose --profile app up -d --build
+x-backend: &backend
+  build:
+    context: ./backend
+    args:
+      ML: ${ML:-false}
+  profiles: ["app"]
+  environment:
+    DATABASE_URL: postgresql://docs:docs@postgres:5432/docs
+    REDIS_URL: redis://redis:6379/0
+    S3_ENDPOINT: http://s3:9090
+    KAFKA_SERVERS: kafka:29092
+    LLM_URL: ${LLM_URL:-http://host.docker.internal:11434/v1}
+    LLM_MODEL: ${LLM_MODEL:-granite4.2:3b}
+    MODELS: ${MODELS:-fake}
+    JWT_SECRET: ${JWT_SECRET:-dev-only-secret-change-me-0123456789abcdef}
+  extra_hosts: ["host.docker.internal:host-gateway"]
+  volumes: ["models:/models"]
+  restart: unless-stopped
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_started }
+    s3: { condition: service_started }
+    kafka: { condition: service_started }
+
 services:
+  api:
+    <<: *backend
+    ports: ["8000:8000"]
+
+  worker:
+    <<: *backend
+    command: ["python", "-m", "app.worker"]
+
+  web:
+    build: ./frontend
+    profiles: ["app"]
+    ports: ["8080:80"]
+    depends_on: [api]
+
+  prometheus:
+    image: prom/prometheus:latest
+    profiles: ["app"]
+    ports: ["9091:9090"]           # http://localhost:9091
+    volumes: ["./docker/prometheus.yml:/etc/prometheus/prometheus.yml:ro"]
+
   postgres:
     image: pgvector/pgvector:pg16          # PostgreSQL 16 with the vector extension
     environment:
@@ -39,3 +85,4 @@ services:
 
 volumes:
   pgdata:
+  models:

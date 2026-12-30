@@ -1,5 +1,6 @@
 import json
 import logging
+import time
 from collections.abc import Iterator
 from typing import Literal
 from uuid import UUID
@@ -8,7 +9,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from app import llm, prompt, ratelimit
+from app import llm, metrics, prompt, ratelimit
 from app.config import settings
 from app.db import pool
 from app.retrieval import Passage, retrieve
@@ -97,7 +98,7 @@ def save_answer(conversation_id: UUID, answer: str, cited: list[tuple[int, Passa
     return message_id
 
 
-def generate(conversation_id: UUID, question: str, passages: list[Passage]) -> Iterator[str]:
+def generate(conversation_id: UUID, question: str, passages: list[Passage], started: float) -> Iterator[str]:
     not_found = prompt.NOT_FOUND[detect_language(question)]
     answer = ""
     if not passages:
@@ -106,10 +107,13 @@ def generate(conversation_id: UUID, question: str, passages: list[Passage]) -> I
     else:
         try:
             for piece in llm.stream(prompt.build(question, passages)):
+                if not answer:
+                    metrics.FIRST_TOKEN.observe(time.perf_counter() - started)
                 answer += piece
                 yield event("token", {"text": piece})
         except llm.LLMUnavailable as error:
             log.warning("LLM unavailable: %s", error)
+            metrics.LLM_ERRORS.inc()
             notice = "\n\nThe language model is unavailable. These are the most relevant passages:\n"
             notice += "\n".join(f"[{n}] {p.text[:300]}" for n, p in enumerate(passages, start=1))
             answer += notice
@@ -122,6 +126,7 @@ def generate(conversation_id: UUID, question: str, passages: list[Passage]) -> I
         numbers = numbers or list(range(1, len(passages) + 1))
         cited = [(n, passages[n - 1]) for n in numbers]
     message_id = save_answer(conversation_id, answer, cited)
+    metrics.FULL_ANSWER.observe(time.perf_counter() - started)
     yield event("citations", {"items": [
         {"number": n, "document_id": p.document_id, "filename": p.filename, "page": p.page} for n, p in cited]})
     yield event("done", {"message_id": message_id})
@@ -129,6 +134,7 @@ def generate(conversation_id: UUID, question: str, passages: list[Passage]) -> I
 
 @router.post("/conversations/{conversation_id}/messages")
 def ask(conversation_id: UUID, body: Question, user: UUID = Depends(current_user)):
+    started = time.perf_counter()
     ratelimit.limit(f"ask:{user}", settings.questions_per_minute)
     with pool().connection() as conn:
         own_conversation(conn, conversation_id, user)
@@ -138,7 +144,7 @@ def ask(conversation_id: UUID, body: Question, user: UUID = Depends(current_user
         )
     passages = retrieve(user, body.content)
     # No database connection is held while the model is writing
-    return StreamingResponse(generate(conversation_id, body.content, passages), media_type="text/event-stream",
+    return StreamingResponse(generate(conversation_id, body.content, passages, started), media_type="text/event-stream",
                              headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
 
 

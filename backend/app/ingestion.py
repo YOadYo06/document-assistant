@@ -3,7 +3,7 @@ import logging
 from collections import Counter
 from uuid import UUID
 
-from app import storage
+from app import metrics, storage
 from app.chunking import chunk_pages
 from app.config import settings
 from app.db import pool
@@ -15,6 +15,7 @@ log = logging.getLogger(__name__)
 TS_CONFIG = {"fr": "french", "en": "english", "ar": "arabic"}
 
 
+@metrics.INGESTION.time()
 def process(doc_id: UUID) -> None:
     """Raises on failure, so the caller decides whether to retry."""
     with pool().connection() as conn:
@@ -55,6 +56,7 @@ def process(doc_id: UUID) -> None:
 
 
 def mark_failed(doc_id: UUID, reason: str) -> None:
+    metrics.FAILED_DOCUMENTS.inc()
     with pool().connection() as conn:
         conn.execute("UPDATE documents SET status = 'FAILED', error = %s WHERE id = %s", (reason[:500], doc_id))
 

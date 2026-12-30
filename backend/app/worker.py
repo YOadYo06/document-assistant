@@ -8,6 +8,7 @@ from uuid import UUID
 
 from confluent_kafka import Consumer, KafkaException, Producer, TopicPartition
 from confluent_kafka.admin import AdminClient, NewTopic
+from prometheus_client import start_http_server
 
 from app import events, ingestion, storage
 from app.config import settings
@@ -111,6 +112,7 @@ def main() -> None:
     migrate()
     storage.create_bucket()
     create_topics()
+    start_http_server(9100)  # http://localhost:9100/metrics
     threading.Thread(target=relay_forever, daemon=True).start()
     consumer = new_consumer()
     log.info("worker ready")
